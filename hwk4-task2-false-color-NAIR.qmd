@@ -1,0 +1,293 @@
+---
+title: "Using False Color Imagery to Depict Burn Scars from the 2025 Palisades and Eaton Fires"
+description: "Mapping post-fire burn scars in Los Angeles County using Landsat 8 SWIR/NIR bands and CAL FIRE perimeter data."
+author: "Roshan Andres Nair"
+date: "2026-12-01"
+categories: [Python, Geospatial, Remote Sensing]
+jupyter: eds220-env
+execute:
+  warning: false
+  message: false
+format:
+  pdf:
+    include-in-header:
+      text: |
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,commandchars=\\\{\}}
+---
+
+**Author: [Roshan Andres Nair](https://github.com/roshananair)**
+
+**[GitHub Repository](https://github.com/roshananair/la-fires-2025)**
+
+
+## About
+
+_This code produces true and false colour images overlayed with perimeters of the Eaton and Palisades fires that occured in Los Angeles County, California in January of 2025. These maps are itended to demonstrate the application of false colour imagery in portraying landcover types, particularily in burned areas after a fire._
+
+**Highlights:**
+
+_The most important aspects of this exercise include: 1) Searching for and finding appropriate geospatial data from open data portals. 2) Finding information about geospatial datasets form the metadata and working with them to understand what information they contain, their CRS, etc. 3) Combining raster and vector (polygon) datasets. 4) Plotting different types of data with matplotlib. 5) Understanding how using different bands and false colour imagery can illuminate patterns that are not visible with true colour images._
+
+**Data Description:**
+
+_Data for these maps comes from two places: 1) Fire perimeter data is sourced from the California Department of Forestry and Fire Protection (CALFIRE) Fire and Resource Assessment Program (FRAP), which maintains and distributes this historical fire perimeter dataset for California. The specific subset of the data used in this instance is the Recent Large Fire Perimeters (GT 5000 acres), which contains information about and geometries for wildfires from 2021-2025 of 5000 acres or larger. Data was downloaded from the CALFIRE Open Data Portal hosted by ESRI's ArcGIS. 2) Landsat data was retrieved from the Microsoft Planetary Computer data catalogue and then clipped to an area surrounding the Los Angeles fires. This landsat dataset is Landsat Collection 2 Level-2, which contains atmospherically corrected surface reflectance and surfance temperature image data collected by the Landsat 8 satellite, of which a simplified collection of red, green, blue, SWIR, and NIR bands are used._
+
+
+
+```{python}
+# Import packages
+import pandas as pd
+import xarray as xr
+import geopandas as gpd
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.patheffects as pe
+import rioxarray as rioxr
+from shapely import box
+import pystac_client
+import planetary_computer
+from IPython.display import Image
+import matplotlib.patches as mpatches
+```
+
+## Data Preparation
+```{python}
+# URL for fire perimeters
+service_url = ('https://services1.arcgis.com/jUJYIo9tSA7EHvfZ/arcgis/rest/services'
+'/California_Historic_Fire_Perimeters/FeatureServer'
+'/1/query?where=1%3D1&outFields=*&f=geojson')
+
+# Reading in fire perimeters file from URL
+fire_perimeters = gpd.read_file(service_url)
+
+# Selecting geometries of fire perimeters for Eaton and Palisades fires, reprojecting fire perimeters to EPSG:32611 (meters)
+la_fires = fire_perimeters.loc[(fire_perimeters['FIRE_NAME'].isin(['EATON', 'PALISADES'])) & (fire_perimeters['YEAR_'] == 2025), ['FIRE_NAME', 'geometry']].to_crs("EPSG:32611")
+
+# Reading in Palisades and Eaton fire landsat
+fire_landsat = xr.open_dataset('data/landsat8-2025-02-23-palisades-eaton.nc')
+
+# Assiging CRS metadata
+fire_landsat = fire_landsat.rio.write_crs("EPSG:32611")
+
+# Replace missing values in green and blue bands with 0
+fire_landsat[['green', 'blue']] = fire_landsat[['green', 'blue']].fillna(0)
+
+# Reading in California boundary
+ca = gpd.read_file('data/ca_state_boundary/ca_state_boundary.shp')
+
+# Read in landcover class codes, names, and colours
+labels = pd.read_csv('data/io-lulc-9-class-labels.csv').sort_values('code')
+```
+
+## A. Pre-Fire Land Cover Composition
+```{python}
+# Plotting red, green, and blue bands for a true colour landsat map with NA values replaced with zeros
+fig, ax = plt.subplots()
+
+# Plotting true colour map of Los Angeles
+fire_landsat[['red', 'green', 'blue']].to_dataarray().plot.imshow(robust = True, ax = ax, add_labels = False)
+
+# Setting plot title
+ax.set_title('Figure 1. True Colour Map of Los Angeles', fontsize = 12, fontweight = 'bold', color = 'black')
+
+# Setting axis labels
+ax.set_ylabel('Northing (metres)', fontsize = 12, fontweight = 'bold', color = 'black')
+ax.set_xlabel('Easting (metres)', fontsize = 12, fontweight = 'bold', color = 'black')
+
+plt.show()
+```
+
+_**Figure 1:** True colour map of the Los Angeles, California area._
+
+```{python}
+la_fires_bbox = list(la_fires.to_crs('epsg:4326').total_bounds)
+
+# Open MPC data catalog
+catalog = pystac_client.Client.open(
+    "https://planetarycomputer.microsoft.com/api/stac/v1",
+    modifier=planetary_computer.sign_inplace,
+)
+
+# Search MPC catalogue
+search = catalog.search(collections = ['io-lulc-annual-v02'], bbox = la_fires_bbox, datetime = '2023')
+
+# Retrieve search items, select 2023 map (1)
+item = search.item_collection()[0]
+assert item.properties['start_datetime'].startswith('2023')
+
+# Display pre-rendered image
+Image(url = item.assets['rendered_preview'].href, width = 600)
+
+# Access the raster data from the item, remove length 1 dimension (band) and its coordinates
+lulc = rioxr.open_rasterio(item.assets['data'].href).squeeze('band', drop = True)
+
+# Create GeoDataFrame from raster bounding box
+lulc_bbox = gpd.GeoDataFrame(geometry = [box(*lulc.rio.bounds())],
+                             crs = lulc.rio.crs)
+
+# Plot raster boundary, fire perimeter, and CA boundary
+fig, ax = plt.subplots(figsize = (6, 6))
+ca.plot(ax=ax, color='white', edgecolor = 'black', linewidth = 0.8)
+# Reproject lulc_bbox and fire perimeter to match CA crs
+lulc_bbox.to_crs(ca.crs).plot(ax = ax, alpha = 0.25, color = '#3182bd', edgecolor = '#3182bd')
+la_fires.to_crs(ca.crs).plot(ax = ax, color = '#de2d26')
+loc_legend = [mpatches.Patch(color = '#3182bd', alpha = 0.25, label = 'LULC Raster Extent'), mpatches.Patch(color = '#de2d26', label = '2025 LA Fire Perimeters')]
+ax.legend(handles = loc_legend, loc = 'lower left', frameon = False)
+ax.set_title('Figure 2. Study Area & 2023 LULC Extent in California, USA', fontsize = 11, fontweight = 'bold')
+ax.axis('off')
+plt.tight_layout()
+plt.show()
+```
+
+_**Figure 2:** Land Use and Land Cover (LULC) raster extent overlayed on the perimeter of the State of California, USA, with the areas of interest, the 2025 Palisades and Eaton Fires, plotted in red._
+
+```{python}
+# Match CRS's and verify update
+la_fires_match = la_fires.to_crs(lulc.rio.crs)
+assert la_fires_match.crs == lulc.rio.crs
+
+# Clip raster to detailed geometry in 1 step instead
+lulc_clip = lulc.rio.clip_box(*la_fires_match.total_bounds).rio.clip(la_fires_match.geometry)
+```
+
+```{python}
+# Creating legend for land cover within burn areas
+present = labels[labels['code'].isin(np.unique(lulc_clip)) & (labels['code'] != 0)]
+legend_entries = [mpatches.Patch(color = color, label  =name) for color, name in zip(present['color'], present['class_label'])]
+landsat_background = fire_landsat[['red', 'green', 'blue']].rio.reproject(lulc.rio.crs)
+
+fig, ax = plt.subplots(figsize = (11, 4))
+
+# True color backdrop
+landsat_background.to_dataarray().plot.imshow(robust = True, ax = ax, alpha = 0.3, add_labels = False, zorder = 1)
+
+# Land cover within fire perimeters
+lulc_clip.where(lulc_clip != 0).plot(ax = ax, levels = list(labels['code']) + [labels['code'].max() + 1], colors = list(labels['color']),add_colorbar = False, zorder = 2)
+
+# Fire perimeter outlines and labels
+la_fires_match.boundary.plot(ax = ax, color = 'black', linewidth = 0.9, zorder = 3)
+
+# 5 kilometer buffer
+minx, miny, maxx, maxy = la_fires_match.total_bounds
+ax.set_xlim(minx - 5000, maxx + 5000)
+ax.set_ylim(miny - 5000, maxy + 5000)
+
+ax.set_aspect('equal')
+ax.legend(handles = legend_entries, loc = 'upper left', bbox_to_anchor = (1, 1), frameon = False)
+ax.set_title('Figure 3. Land Cover Within the LA Fire Perimeters, Before Fires (2023)', fontsize = 12, fontweight = 'bold')
+ax.axis('off')
+plt.tight_layout()
+plt.show()
+```
+
+_**Figure 3:** Land Use and Land Cover within the 2025 Los Angeles fire perimeters before the fires in 2023, overlayed on a true colour map of the Los Angeles area._
+
+```{python}
+# Function to calculate area in acres and proportion for each land cover class
+pixel_area_acres = 10 * 10 * 0.000247105 # 10m x 10m pixels => pixel_area_acres
+stats = []
+
+for fire in ['PALISADES', 'EATON']:
+    geom = la_fires_match[la_fires_match['FIRE_NAME'] == fire].geometry
+    clipped = lulc.rio.clip_box(*geom.total_bounds).rio.clip(geom)
+    code, count = np.unique(clipped, return_counts = True)
+    fire_df = pd.DataFrame({'code' : code, 'pixels' : count})
+    fire_df = fire_df[fire_df['code'] != 0].merge(labels, on = 'code')
+    fire_df['fire'] = fire.title()
+    fire_df['acres'] = (fire_df['pixels'] * pixel_area_acres).round(1)
+    fire_df['percent'] = (fire_df['pixels'] / fire_df['pixels'].sum() * 100).round(1)
+    stats.append(fire_df[['fire', 'class_label', 'acres', 'percent']])
+
+landcover_summary = pd.concat(stats, ignore_index = True)
+landcover_summary.pivot(index = 'class_label', columns = 'fire', values = ['acres', 'percent']).fillna(0)
+```
+
+_**Figure 4:** For each fire, Palisades and Eaton, the area of each land cover type burned in acres and the percent of the burned area that it consitutes. Rangeland, trees and built areas are the largest land cover types affected._
+
+```{python}
+# Land cover burn comparison plot
+
+# Pivoting for side-by-side fire comparison
+comparison_plot = (landcover_summary.pivot(index = 'class_label', columns = 'fire', values = 'percent').fillna(0))
+
+# Sorting landcover classes
+comparison_plot = comparison_plot.loc[comparison_plot.sum(axis = 1).sort_values(ascending = True).index]
+
+# Barplt bar positions
+y = np.arange(len(comparison_plot))
+bar_height = 0.4
+
+fig, ax = plt.subplots(figsize = (9, 5))
+
+palisades_bars = ax.barh(y + bar_height/2, comparison_plot['Palisades'], bar_height, label = 'Palisades Fire', color = '#d95f02')
+eaton_bars = ax.barh(y - bar_height/2, comparison_plot['Eaton'], bar_height, label = 'Eaton Fire', color = '#1b9e77')
+
+for bars in [palisades_bars, eaton_bars]:
+  for bar in bars:
+    width = bar.get_width()
+    if width > 0:
+      ax.text(width + 0.8, bar.get_y() + bar.get_height() / 2, f'{width:.1f}%', va = 'center', ha = 'left', fontsize = 9, color = '#222222')
+
+ax.set_yticks(y)
+ax.set_yticklabels(comparison_plot.index, fontsize = 10, fontweight = 'bold')
+ax.set_xlabel('Percent Burned Perimeter', fontsize = 10, fontweight = 'bold')
+ax.set_title('Figure 5. Land Cover Composition Within Palisades & Eaton Fire Perimeters (Pre-Fires)', fontsize = 12, fontweight = 'bold', pad = 12)
+ax.set_xlim(0, comparison_plot.values.max() + 10)
+ax.legend(frameon = False, loc = 'lower right', fontsize = 10)
+ax.spines['top'].set_visible(False)
+ax.spines['right'].set_visible(False)
+ax.grid(axis = 'x', linestyle = '--', alpha = 0.5)
+ax.set_axisbelow(True)
+
+plt.tight_layout()
+plt.show()
+```
+
+_**Figure 5:** Barplot of the percentage of each land cover type burned for each fire (from Figure 4)._
+
+## B. False Colour Burn Scar Imagery
+
+```{python}
+# Plotting false colour map of Los Angeles with Eaton and Palisades fire perimeters
+fig, ax = plt.subplots(figsize = (8, 8))
+
+# Plotting false colour landsat
+fire_landsat[['swir22', 'nir08', 'red']].to_dataarray().plot.imshow(robust = True, ax = ax, add_labels = False)
+
+# Plotting fire perimeters
+la_fires.plot(ax = ax, facecolor = 'none', edgecolor = 'black', linewidth = 1.5)
+
+# Setting plot title
+ax.set_title('False Colour Map of Los Angeles with Palisades and Eaton Fire Perimeters', fontsize = 12, fontweight = 'bold', color = 'black')
+
+# Setting text outline for fire labels
+outline = [pe.withStroke(linewidth =2.5, foreground = '#062D03')]
+
+# Setting fire perimeter labels
+ax.text(342000, 3775000, 'Palisades', fontweight = 'bold', fontsize = 12, color = 'white', path_effects = outline)
+ax.text(405000, 3785000, 'Eaton', fontweight = 'bold', fontsize = 12, color = 'white', path_effects = outline)
+
+# Creating legend patches 
+false_colour_legend = [mpatches.Patch(color = '#c94a38', label = 'SWIR - Burn Scar'), mpatches.Patch(color = '#4d9221', label = 'NIR - Vegetation'), mpatches.Patch(facecolor = 'none', edgecolor = 'black', linewidth = 1.5, label = 'Fire Perimeter')]
+ax.legend(handles = false_colour_legend, loc = 'lower left', frameon = True, facecolor = 'white', framealpha = 0.8, fontsize = 10)
+
+# Setting axis labels
+ax.set_title('Figure 6. False Colour Map of Los Angeles with Palisades and Eaton Fire Perimeters', fontsize = 12, fontweight = 'bold', color = 'black')
+ax.set_ylabel('Northing (metres)', fontsize = 12, fontweight = 'bold', color = 'black')
+ax.set_xlabel('Easting (metres)', fontsize = 12, fontweight = 'bold', color = 'black')
+
+plt.show()
+```
+
+_**Figure 6:** False colour map of the Los Angeles area with the Palisades and Eaton fire perimeters. This use of false colour imagery brings out the contrast of burned areas, in red and orange, with unburned vegetation and urban areas, in greens and other colours. The bands used to generate this image are ordered 7, 5, 4 (corresponding to shortwave infrared 1, near infrared, and red, respectively), which is a common band combination used for vegetative analysis to pick up differences in vegetation cover. In this case, you can see the burn scars of these two large fires clearly on the backdrop of unburned vegetation and urban area. It is also clear that to the West of the Palisades fire there is an additonal red area, which corresponds to the burn scar left by the Franklin fire, which occured less than a moth prior to the Palisades and Eaton fires in December of 2024._
+
+## References
+
+1. California Department of Forestry and Fire Protection (CAL FIRE), Fire and Resource Assessment Program (FRAP). (2026). *Recent Large Fire Perimeters (GT 5000 acres)* [Sublayer 1], in *California Historical Fire Perimeters* (Version Firep25_1) [Data set]. ArcGIS Online. https://www.arcgis.com/home/item.html?id=c3c10388e3b24cec8a954ba10458039d&sublayer=1
+
+2. Earth Resources Observation and Science (EROS) Center. (2020). *Landsat 8-9 Operational Land Imager / Thermal Infrared Sensor Level-2, Collection 2* [Data set]. U.S. Geological Survey. https://doi.org/10.5066/P9OGBGM6
+
+3. Impact Observatory, Microsoft, & Esri. (2024). *10m Annual Land Use Land Cover (9-class), Version 2 (2023)* [Data set]. Microsoft Planetary Computer. https://planetarycomputer.microsoft.com/dataset/io-lulc-annual-v02
+
+4. U.S. Census Bureau. (2016). *TIGER/Line Shapefiles: State and Equivalent (California)* [Data set]. U.S. Department of Commerce. https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.2016.html#list-tab-790442341
