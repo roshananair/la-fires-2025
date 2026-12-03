@@ -20,20 +20,27 @@ format:
 
 **[GitHub Repository](https://github.com/roshananair/la-fires-2025)**
 
+ADD POST IMAGE WITH CITATION
 
 ## About
 
-_This code produces true and false colour images overlayed with perimeters of the Eaton and Palisades fires that occured in Los Angeles County, California in January of 2025. These maps are itended to demonstrate the application of false colour imagery in portraying landcover types, particularily in burned areas after a fire._
+### Context & Purpose
 
-**Highlights:**
+_In Janurary of 2025, the **Palisades Fire** and the **Eaton Fire** devastated the areas around the Los Angeles suburbs of Pacific Palisades and Altadena. These two fires were driven by the Santa Ana winds along the coast of the Santa Monica Mountains and foothills of the San Gabriel Mountains, respectively, and quickly jumped the wildland-urban interface. These fires destroyed thousands of structures, many homes, displaced large amounts of people, and burned many thousand acres across the Los Angeles area. Understanding what types of land were burned and how the burn scars appear when remotely sensed can inform post-fire recovery, future urban planning, and hazard assesments. This post contains two geospatial workflows in Python which highlight these fires: 1) Pre-fire land cover (2023), quantifying and comparing area and proportions of land cover types in the burned areas prior to the 2025 fires, and 2) False colour imagery of burn scars, using Landsat 8 shortwave infrared (SWIR), near-infrared (NIR), and visible bands to portray burn scars against surrounding unburned vegetation and urban landscape._
 
-_The most important aspects of this exercise include: 1) Searching for and finding appropriate geospatial data from open data portals. 2) Finding information about geospatial datasets form the metadata and working with them to understand what information they contain, their CRS, etc. 3) Combining raster and vector (polygon) datasets. 4) Plotting different types of data with matplotlib. 5) Understanding how using different bands and false colour imagery can illuminate patterns that are not visible with true colour images._
+### Highlights
 
-**Data Description:**
+* _**Cloud and API Data Access:** Queried wildfire polygons from CALFIRE's ArcGIS API and retrieved 2023 land cover / land use rasters from the Microsoft Planetary Computer STAC API._
+* _**Coordinate Reference System Alignment & Spatial Clipping:** Reprojected and aligned vector fire perimeters with nulti-resolution raster datasets, and masked and clipped satellite imagery._
+* _**Zonal Land Cover Calculations:** Quantified burned acres and percentages of burned area by land cover types derived from Sentinel-2 10-metre pixels._
+* _**Create False Colour Imagery:** Constructed SWIR2-NIR-Red Landsat 8 composites to isolate burn scars._
 
-_Data for these maps comes from two places: 1) Fire perimeter data is sourced from the California Department of Forestry and Fire Protection (CALFIRE) Fire and Resource Assessment Program (FRAP), which maintains and distributes this historical fire perimeter dataset for California. The specific subset of the data used in this instance is the Recent Large Fire Perimeters (GT 5000 acres), which contains information about and geometries for wildfires from 2021-2025 of 5000 acres or larger. Data was downloaded from the CALFIRE Open Data Portal hosted by ESRI's ArcGIS. 2) Landsat data was retrieved from the Microsoft Planetary Computer data catalogue and then clipped to an area surrounding the Los Angeles fires. This landsat dataset is Landsat Collection 2 Level-2, which contains atmospherically corrected surface reflectance and surfance temperature image data collected by the Landsat 8 satellite, of which a simplified collection of red, green, blue, SWIR, and NIR bands are used._
+### Data Descriptions
 
-
+* _**California Historical Fire Perimeters (CALFIRE FRAP):** Vector dataset tracking historical widlfire boundaries across the State of California, maintained by the California Department of Forestry and Fire Protection - Fire and Resource Assessment Program. Here the Recent Large Fire Perimeters (GT 5000 acres) sublayer, filtered to the Palisades and Eaton fires is used._
+* _**Landsat 8 Surface Reflectance:** Atmospherically corrected surface refllectance across visible, near-infrared, and shortwave infrared bands at 30 metre resolution, clipped to the area surrounding Los Angeles following the 2025 fires._
+* _**Impact Observatory 10m Annual Land Use / Land Cover:** Land cover imagery from the ESA Sentinel-2 from 2023 at 10-metre resolution, used to establish a baseline land cover in the burned areas._
+* _**California State Boundary (US Census Bureau):** TIGER/Line boundary shapefile of the State of California used to provide regional context for the study area and raster data._
 
 ```{python}
 # Import packages
@@ -247,7 +254,6 @@ plt.show()
 _**Figure 5:** Barplot of the percentage of each land cover type burned for each fire (from Figure 4)._
 
 ## B. False Colour Burn Scar Imagery
-
 ```{python}
 # Plotting false colour map of Los Angeles with Eaton and Palisades fire perimeters
 fig, ax = plt.subplots(figsize = (8, 8))
