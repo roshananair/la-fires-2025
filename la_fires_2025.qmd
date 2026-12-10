@@ -20,7 +20,7 @@ format:
 
 **[GitHub Repository](https://github.com/roshananair/la-fires-2025)**
 
-ADD POST IMAGE WITH CITATION
+!!!ADD POST IMAGE WITH CITATION!!!
 
 ## About
 

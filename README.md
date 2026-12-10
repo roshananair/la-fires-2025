@@ -1,5 +1,6 @@
 # Mapping Burn Scars & Pre-Fire Land Cover: 2025 Palisades & Eaton Fires in Los Angeles County, California
 **Author**: [Roshan Andres Nair](https://github.com/roshananair)
+
 In January of 2025, the Santa Ana winds drove the Palisades Fire in the Santa Monica Mountains and the Eaton Fire in the San Gabriel Mountain foothills, as they crossed the wildland-urban interface in Los Angeles. More than 37,000 acres burned, 16,000 structures were destroyed, and 31 confirmed deaths were reported from both fires (County of Los Angeles, 2025). This repository contains a Python workflow that combines cloud-hosted spatial APIs with multi-spectral imagery to 1) Quantify the pre-fire land cover by calculating acreage and proportional breakdown of land cover classes burned within each fires' perimeter using Sentinel-2 land cover data, and 2) Isolate Palisades and Eaton fire burn scars by generating false colour Landsat 8 composite images to highlight the contrast between the burned areas, healhty vegetation, and urban infrastructure.
 
 
