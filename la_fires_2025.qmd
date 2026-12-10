@@ -26,14 +26,14 @@ ADD POST IMAGE WITH CITATION
 
 ### Context & Purpose
 
-_In Janurary of 2025, the **Palisades Fire** and the **Eaton Fire** devastated the areas around the Los Angeles suburbs of Pacific Palisades and Altadena. These two fires were driven by the Santa Ana winds along the coast of the Santa Monica Mountains and foothills of the San Gabriel Mountains, respectively, and quickly jumped the wildland-urban interface. These fires destroyed thousands of structures, many homes, displaced large amounts of people, and burned many thousand acres across the Los Angeles area. Understanding what types of land were burned and how the burn scars appear when remotely sensed can inform post-fire recovery, future urban planning, and hazard assesments. This post contains two geospatial workflows in Python which highlight these fires: 1) Pre-fire land cover (2023), quantifying and comparing area and proportions of land cover types in the burned areas prior to the 2025 fires, and 2) False colour imagery of burn scars, using Landsat 8 shortwave infrared (SWIR), near-infrared (NIR), and visible bands to portray burn scars against surrounding unburned vegetation and urban landscape._
+_In Janurary of 2025, the **Palisades Fire** and the **Eaton Fire** devastated the areas around the Los Angeles suburbs of Pacific Palisades and Altadena. Driven by the Santa Ana winds along the coast of the Santa Monica Mountains and foothills of the San Gabriel Mountains, respectively, both fires quickly jumped the wildland-urban interface. They destroyed or damaged tens of thousands of structures and homes, burned tens of thousands of acres across Los Angeles County, and resulted in 31 confirmed fatalities (County of Los Angeles, 2025). Understanding what types of land burned and how burn scars appear in remotely sensed imagery can inform post-fire recovery, future urban planning, and hazard assesments. This post contains two geospatial workflows in Python highlighting these fires: 1) Pre-fire land cover (2023), quantifying and comparing the area and proportions of land cover types within the fire perimeters prior to 2025, and 2) False colour imagery of burn scars, using Landsat 8 shortwave infrared (SWIR), near-infrared (NIR), and visible bands to differentiate burn scars from surrounding unburned vegetation and urban landscapes._
 
 ### Highlights
 
 * _**Cloud and API Data Access:** Queried wildfire polygons from CALFIRE's ArcGIS API and retrieved 2023 land cover / land use rasters from the Microsoft Planetary Computer STAC API._
 * _**Coordinate Reference System Alignment & Spatial Clipping:** Reprojected and aligned vector fire perimeters with nulti-resolution raster datasets, and masked and clipped satellite imagery._
 * _**Zonal Land Cover Calculations:** Quantified burned acres and percentages of burned area by land cover types derived from Sentinel-2 10-metre pixels._
-* _**Create False Colour Imagery:** Constructed SWIR2-NIR-Red Landsat 8 composites to isolate burn scars._
+* _**False Colour Imagery:** Constructed SWIR2-NIR-Red Landsat 8 composites to isolate burn scars._
 
 ### Data Descriptions
 
@@ -50,15 +50,16 @@ import geopandas as gpd
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.patheffects as pe
+import matplotlib.patches as mpatches
 import rioxarray as rioxr
 from shapely import box
 import pystac_client
 import planetary_computer
 from IPython.display import Image
-import matplotlib.patches as mpatches
 ```
 
 ## Data Preparation
+To evaluate the pre- and post-fire landscapes, vector fire boundaries are integrated with multi-spectral and classified satellite imagery. The 2025 Eaton and Palisades fire perimeters are queried from CAL FIRE's ArcGIS REST API and reprojected into EPSG:32611 so all measurements are in metres. Alongside the fire boundaries, a post-fire Landsat 8 scene from February of 2025, a California state shapefile, and a lookup table mapping Impact Observatory land cover codes to classes and colours are loaded. 
 ```{python}
 # URL for fire perimeters
 service_url = ('https://services1.arcgis.com/jUJYIo9tSA7EHvfZ/arcgis/rest/services'
@@ -88,6 +89,7 @@ labels = pd.read_csv('data/io-lulc-9-class-labels.csv').sort_values('code')
 ```
 
 ## A. Pre-Fire Land Cover Composition
+Prior to analysing burn scars, it is useful to contextualise the geography of Los Angeles. Plotting the visible bands red, green, and blue provides a natural colour baseline understanding of the regions coastal and inland mountains, and the urban sprawl.
 ```{python}
 # Plotting red, green, and blue bands for a true colour landsat map with NA values replaced with zeros
 fig, ax = plt.subplots()
@@ -105,8 +107,9 @@ ax.set_xlabel('Easting (metres)', fontsize = 12, fontweight = 'bold', color = 'b
 plt.show()
 ```
 
-_**Figure 1:** True colour map of the Los Angeles, California area._
+_**Figure 1:** True colour map of the Los Angeles, California area (February, 2025)._
 
+In true colour imagery immediately following the fires, it is difficult to discern the slightly darkened areas that were burned. Quantifying what burned requires a classified pre-fire land cover baseline; using the Microsoft Planetary Computer STAC API, a 2023 Impact Observatory 1--metre annual Land Use / Land Cover (LULC) tile inteesecting the fire perimeters is retrieved. By mapping the LULC raster tile footprint against the boundary of the State of California, hows the spatial coverage of the raster tile and confirms coverage of both fires. 
 ```{python}
 la_fires_bbox = list(la_fires.to_crs('epsg:4326').total_bounds)
 
@@ -128,6 +131,7 @@ Image(url = item.assets['rendered_preview'].href, width = 600)
 
 # Access the raster data from the item, remove length 1 dimension (band) and its coordinates
 lulc = rioxr.open_rasterio(item.assets['data'].href).squeeze('band', drop = True)
+assert lulc.rio.crs.is_projected
 
 # Create GeoDataFrame from raster bounding box
 lulc_bbox = gpd.GeoDataFrame(geometry = [box(*lulc.rio.bounds())],
@@ -149,6 +153,8 @@ plt.show()
 
 _**Figure 2:** Land Use and Land Cover (LULC) raster extent overlayed on the perimeter of the State of California, USA, with the areas of interest, the 2025 Palisades and Eaton Fires, plotted in red._
 
+Now, fire perimeters are aligned to the CRS of the LULC raster and the LULC raster is clipped to the fire boundaries. By overlaying the clipped LULC classes on top of a muted true colour Landsat map of Los Angeles, the extent of wildland and urban burned areas is revealed.
+
 ```{python}
 # Match CRS's and verify update
 la_fires_match = la_fires.to_crs(lulc.rio.crs)
@@ -162,7 +168,10 @@ lulc_clip = lulc.rio.clip_box(*la_fires_match.total_bounds).rio.clip(la_fires_ma
 # Creating legend for land cover within burn areas
 present = labels[labels['code'].isin(np.unique(lulc_clip)) & (labels['code'] != 0)]
 legend_entries = [mpatches.Patch(color = color, label  =name) for color, name in zip(present['color'], present['class_label'])]
-landsat_background = fire_landsat[['red', 'green', 'blue']].rio.reproject(lulc.rio.crs)
+
+# Reprojecting and clipping landsat background to 5 km extent
+minx, miny, maxx, maxy = la_fires_match.total_bounds
+landsat_background = (fire_landsat[['red', 'green', 'blue']].rio.reproject(lulc.rio.crs).rio.clip_box(minx - 5000, miny - 5000, maxx + 5000, maxy + 5000))
 
 fig, ax = plt.subplots(figsize = (11, 4))
 
@@ -176,7 +185,6 @@ lulc_clip.where(lulc_clip != 0).plot(ax = ax, levels = list(labels['code']) + [l
 la_fires_match.boundary.plot(ax = ax, color = 'black', linewidth = 0.9, zorder = 3)
 
 # 5 kilometer buffer
-minx, miny, maxx, maxy = la_fires_match.total_bounds
 ax.set_xlim(minx - 5000, maxx + 5000)
 ax.set_ylim(miny - 5000, maxy + 5000)
 
@@ -189,6 +197,8 @@ plt.show()
 ```
 
 _**Figure 3:** Land Use and Land Cover within the 2025 Los Angeles fire perimeters before the fires in 2023, overlayed on a true colour map of the Los Angeles area._
+
+To transition from visualising burns to understanding the fires impact quantitatively, the acreage and percent share of each pre-fire land cover class were calculated for both fires. Because Sentinel-2 pixels represent a 10 by 10 metre area, multiplying pixel counts by 0.000247105 acres/m² provides burned area by land cover class.
 
 ```{python}
 # Function to calculate area in acres and proportion for each land cover class
@@ -210,7 +220,9 @@ landcover_summary = pd.concat(stats, ignore_index = True)
 landcover_summary.pivot(index = 'class_label', columns = 'fire', values = ['acres', 'percent']).fillna(0)
 ```
 
-_**Figure 4:** For each fire, Palisades and Eaton, the area of each land cover type burned in acres and the percent of the burned area that it consitutes. Rangeland, trees and built areas are the largest land cover types affected._
+_**Figure 4:** For each fire, Palisades and Eaton, the area of each land cover type burned in acres and the percentage of the total burned area it consitutes. Rangeland, trees, and built areas are the largest land cover types affected._
+
+By comparing the relative land cover composition of both fires' burned areas with each other, the shared wildland and urban footprint of the events can be highlighted. Both of these fires were fueled by the coastal chapparal and scrub classified as rangeland which accounted for just shy of 50% of burned acres for both fires (Palisades: 49.2%, Eaton: 48.7%). Many acres of trees in forested canyons and riparian areas were also burned in both fires (Palisades: 29.9%, Eaton: 27.4%). And since both of these fires occured in wildland areas interfacing with the urban landscape of Los Angeles, winds drove these fires into the built environment, and in the end, urban infrastructure comprised more than 20% of burned areas in both fires (Palisades: 20.8%, Eaton: 22.9%).
 
 ```{python}
 # Land cover burn comparison plot
@@ -238,7 +250,7 @@ for bars in [palisades_bars, eaton_bars]:
 
 ax.set_yticks(y)
 ax.set_yticklabels(comparison_plot.index, fontsize = 10, fontweight = 'bold')
-ax.set_xlabel('Percent Burned Perimeter', fontsize = 10, fontweight = 'bold')
+ax.set_xlabel('Percent of Burned Area', fontsize = 10, fontweight = 'bold')
 ax.set_title('Figure 5. Land Cover Composition Within Palisades & Eaton Fire Perimeters (Pre-Fires)', fontsize = 12, fontweight = 'bold', pad = 12)
 ax.set_xlim(0, comparison_plot.values.max() + 10)
 ax.legend(frameon = False, loc = 'lower right', fontsize = 10)
@@ -254,6 +266,8 @@ plt.show()
 _**Figure 5:** Barplot of the percentage of each land cover type burned for each fire (from Figure 4)._
 
 ## B. False Colour Burn Scar Imagery
+True colour imagery does not capture burned areas well, however, there are wavelengths of radiation that do a good job of responding to fire-induced changes in vegetation and soil exposure; healthy green vegetation absorbs shortwave infrared radiation (SWIR) and strongly reflects near-infrared (NIR) wavelengths due to leaf water content. Conversely, SWIR2 is reflected and NIR is absorbed by burned vegetation and exposed dry soils, as they lose water content and chlorophyll. Mapping the SWIR2, NIR, and Red bands (Landsat 8 bands 7, 5, and 4) to the red, green, and blue channels, respectively, allows for the production of a false colour image that highlights the burn scars. Unburned vegetation appears green, whereas burned areas appear red and orange in this false colour image. Overlaying the fire perimeters on the burn scars demonstrates how well the spectral burn scars match the boundaries—and reveals the unlabled burn scar for the Decemeber 2024 Franklin Fire in the Santa Monica Mountains, preceeding the Palisades fire by just a month.
+
 ```{python}
 # Plotting false colour map of Los Angeles with Eaton and Palisades fire perimeters
 fig, ax = plt.subplots(figsize = (8, 8))
@@ -264,9 +278,6 @@ fire_landsat[['swir22', 'nir08', 'red']].to_dataarray().plot.imshow(robust = Tru
 # Plotting fire perimeters
 la_fires.plot(ax = ax, facecolor = 'none', edgecolor = 'black', linewidth = 1.5)
 
-# Setting plot title
-ax.set_title('False Colour Map of Los Angeles with Palisades and Eaton Fire Perimeters', fontsize = 12, fontweight = 'bold', color = 'black')
-
 # Setting text outline for fire labels
 outline = [pe.withStroke(linewidth =2.5, foreground = '#062D03')]
 
@@ -275,7 +286,7 @@ ax.text(342000, 3775000, 'Palisades', fontweight = 'bold', fontsize = 12, color 
 ax.text(405000, 3785000, 'Eaton', fontweight = 'bold', fontsize = 12, color = 'white', path_effects = outline)
 
 # Creating legend patches 
-false_colour_legend = [mpatches.Patch(color = '#c94a38', label = 'SWIR - Burn Scar'), mpatches.Patch(color = '#4d9221', label = 'NIR - Vegetation'), mpatches.Patch(facecolor = 'none', edgecolor = 'black', linewidth = 1.5, label = 'Fire Perimeter')]
+false_colour_legend = [mpatches.Patch(color = '#c94a38', label = 'SWIR2 - Burn Scar'), mpatches.Patch(color = '#4d9221', label = 'NIR - Vegetation'), mpatches.Patch(facecolor = 'none', edgecolor = 'black', linewidth = 1.5, label = 'Fire Perimeter')]
 ax.legend(handles = false_colour_legend, loc = 'lower left', frameon = True, facecolor = 'white', framealpha = 0.8, fontsize = 10)
 
 # Setting axis labels
@@ -286,14 +297,12 @@ ax.set_xlabel('Easting (metres)', fontsize = 12, fontweight = 'bold', color = 'b
 plt.show()
 ```
 
-_**Figure 6:** False colour map of the Los Angeles area with the Palisades and Eaton fire perimeters. This use of false colour imagery brings out the contrast of burned areas, in red and orange, with unburned vegetation and urban areas, in greens and other colours. The bands used to generate this image are ordered 7, 5, 4 (corresponding to shortwave infrared 1, near infrared, and red, respectively), which is a common band combination used for vegetative analysis to pick up differences in vegetation cover. In this case, you can see the burn scars of these two large fires clearly on the backdrop of unburned vegetation and urban area. It is also clear that to the West of the Palisades fire there is an additonal red area, which corresponds to the burn scar left by the Franklin fire, which occured less than a moth prior to the Palisades and Eaton fires in December of 2024._
+_**Figure 6:** False colour map of the Los Angeles area with the Palisades and Eaton fire perimeters. This false colour composite contrasts the burned areas, in red and orange, with unburned vegetation and urban areas, in greens and other colours. The bands used to generate this image are ordered 7, 5, 4 (corresponding to shortwave infrared 2, near-infrared, and red, respectively), a standard band combination for vegetation and burn scar analysis. The burn scars of both fires stand out clearly against the backdrop of unburned vegetation and urban area. Just West of the Palisades fire, an additonal red burn scar is also visible, corresponding to the December 2024 Franklin fire, which occured less than a moth prior._
 
 ## References
 
-1. California Department of Forestry and Fire Protection (CAL FIRE), Fire and Resource Assessment Program (FRAP). (2026). *Recent Large Fire Perimeters (GT 5000 acres)* [Sublayer 1], in *California Historical Fire Perimeters* (Version Firep25_1) [Data set]. ArcGIS Online. https://www.arcgis.com/home/item.html?id=c3c10388e3b24cec8a954ba10458039d&sublayer=1
-
-2. Earth Resources Observation and Science (EROS) Center. (2020). *Landsat 8-9 Operational Land Imager / Thermal Infrared Sensor Level-2, Collection 2* [Data set]. U.S. Geological Survey. https://doi.org/10.5066/P9OGBGM6
-
-3. Impact Observatory, Microsoft, & Esri. (2024). *10m Annual Land Use Land Cover (9-class), Version 2 (2023)* [Data set]. Microsoft Planetary Computer. https://planetarycomputer.microsoft.com/dataset/io-lulc-annual-v02
-
-4. U.S. Census Bureau. (2016). *TIGER/Line Shapefiles: State and Equivalent (California)* [Data set]. U.S. Department of Commerce. https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.2016.html#list-tab-790442341
+1. California Department of Forestry and Fire Protection (CAL FIRE), Fire and Resource Assessment Program (FRAP). (2026). Recent Large Fire Perimeters (GT 5000 acres) [Sublayer 1], in California Historical Fire Perimeters (Version Firep25_1) [Data set]. ArcGIS Online. https://www.arcgis.com/home/item.html?id=c3c10388e3b24cec8a954ba10458039d&sublayer=1
+2. County of Los Angeles. (2025). Key facts about the Eaton and Palisades fires [Fact sheet]. https://file.lacounty.gov/SDSInter/lac/1199046_Eaton_Palisades_Fires_Anniversary_Fact_Sheet.pdf
+3. Earth Resources Observation and Science (EROS) Center. (2020). Landsat 8-9 Operational Land Imager / Thermal Infrared Sensor Level-2, Collection 2 [Data set]. U.S. Geological Survey. https://doi.org/10.5066/P9OGBGM6
+4. Impact Observatory, Microsoft, & Esri. (2024). 10m Annual Land Use Land Cover (9-class), Version 2 (2023) [Data set]. Microsoft Planetary Computer. https://planetarycomputer.microsoft.com/dataset/io-lulc-annual-v02
+5. U.S. Census Bureau. (2016). TIGER/Line Shapefiles: State and Equivalent (California) [Data set]. U.S. Department of Commerce. https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.2016.html#list-tab-790442341
