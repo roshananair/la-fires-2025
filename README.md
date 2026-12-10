@@ -5,15 +5,15 @@ In January of 2025, the Santa Ana winds drove the Palisades Fire in the Santa Mo
 
 
 ## Repository Contents
-la-fires-2025/
-├── data/
-│   ├── ca_state_boundary/                       | US Census TIGER/Line California boundary shapefile
-│   ├── Eaton_Perimeter_20250121/                | CAL FIRE Eaton Fire boundary shapefile
-│   ├── Palisades_Perimeter_20250121/            | CAL FIRE Palisades Fire boundary shapefile
-│   ├── io-lulc-9-class-labels.csv               | Land cover class codes and labels
-│   └── landsat8-2025-02-23-palisades-eaton.nc   | Post-fire Landsat 8 surface reflectance scene
-├── la_fires_2025.qmd                            | Quarto analysis & narrative document
-└── README.md                                    | Project information
+ - la-fires-2025/
+    - data/
+       - ca_state_boundary/                       | US Census TIGER/Line California boundary shapefile
+       - Eaton_Perimeter_20250121/                | CAL FIRE Eaton Fire boundary shapefile
+       - Palisades_Perimeter_20250121/            | CAL FIRE Palisades Fire boundary shapefile
+       - io-lulc-9-class-labels.csv               | Land cover class codes and labels
+       - landsat8-2025-02-23-palisades-eaton.nc   | Post-fire Landsat 8 surface reflectance scene
+    - la_fires_2025.qmd                           | Quarto analysis & narrative document
+    - README.md                                   | Project information
 
 ## Data Accesibility
 1. **Palisades & Eaton Fire Perimeters**: California Historic Fire Perimeters (Sublayer 1) accessed via CAL FIRE's public ArcGIS REST API, queried at runtime.
