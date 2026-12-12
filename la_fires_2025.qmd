@@ -18,6 +18,8 @@ format:
 
 **Author: [Roshan Andres Nair](https://github.com/roshananair)**
 
+**[MEDS Portfolio](https://roshananair.github.io/posts.html)**
+
 **[GitHub Repository](https://github.com/roshananair/la-fires-2025)**
 
 ## About
